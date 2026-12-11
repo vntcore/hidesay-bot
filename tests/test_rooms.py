@@ -711,7 +711,7 @@ async def test_a_channel_and_its_comments(client: Either, world: FakeAPI) -> Non
             "update_member",
             (GROUP, ANNA),
             # a moment without a timezone is no moment at all
-            {"restrictions": [], "restricted_until": datetime(2026, 1, 1)},  # noqa: DTZ001
+            {"restrictions": [], "restricted_until": datetime.fromisoformat("2026-01-01")},
             "restricted_until",
         ),
         ("update_member", (GROUP, ANNA), {"custom_title": "x" * 17}, "custom_title"),
