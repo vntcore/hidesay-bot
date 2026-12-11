@@ -120,6 +120,11 @@ sends: upgrade both together.
 
 - `BotInfo.privacy_mode`, and its line in `hidesay-bot whoami`.
 
+### Fixed
+
+- A wrong passphrase for the bot's key is `PassphraseError` every time. Now and then what it
+  decrypted to failed a different check first, and it came out as `InvalidKeyError`.
+
 ### Upgrading
 
 - Anything you saved with the old numbers (subscribers, admins, to-do lists keyed by chat)

@@ -225,6 +225,23 @@ def test_generate_refuses_a_blank_name() -> None:
         BotKey.generate("   ")
 
 
+@pytest.mark.parametrize("noise", ["Malformed MPI: Details omitted, parsing secret", "unexpected EOF"])
+def test_a_wrong_passphrase_is_a_wrong_passphrase_whatever_the_noise_trips_on(noise: str) -> None:
+    def part(passphrase: str | None = None) -> None:
+        raise RuntimeError("secret key material is encrypted" if passphrase is None else noise)
+
+    with pytest.raises(PassphraseError):
+        _lib._unlock_part(part, "wrong pass")
+
+
+def test_a_broken_key_without_a_passphrase_is_not_called_a_wrong_passphrase() -> None:
+    def part(passphrase: str | None = None) -> None:
+        raise RuntimeError("Malformed MPI: Details omitted, parsing secret")
+
+    with pytest.raises(InvalidKeyError):
+        _lib._unlock_part(part, None)
+
+
 def test_generate_with_a_passphrase_protects_the_stored_key() -> None:
     key = BotKey.generate("Echo", passphrase="s3cret pass")
     stored = key.export_secret()

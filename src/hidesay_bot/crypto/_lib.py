@@ -152,6 +152,7 @@ def is_locked(tsk: pysequoia.Tsk) -> bool:
 
 def _unlock_part(get: Any, passphrase: str | None) -> Any:
     # Sequoia refuses a passphrase for a part that has none, so give it only where it is needed
+    locked = False
     try:
         locked = _needs_passphrase(get)
         if not locked:
@@ -161,8 +162,9 @@ def _unlock_part(get: Any, passphrase: str | None) -> Any:
         return get(passphrase)
     except RuntimeError as exc:
         text = str(exc)
-        if "unexpected EOF" in text or "aead" in text.lower():
-            # Sequoia reports a wrong passphrase as the key material failing to parse
+        # Sequoia reports a wrong passphrase as the key material failing to parse: what a wrong
+        # one decrypts to is noise, and noise fails at whichever check it reaches first
+        if "unexpected EOF" in text or "aead" in text.lower() or (locked and "Malformed MPI" in text):
             raise PassphraseError("wrong passphrase for the private key") from None
         if "No suitable" in text:
             raise InvalidKeyError(
