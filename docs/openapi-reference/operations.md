@@ -432,7 +432,7 @@ Request body (JSON, required):
 | `autoDeleteSeconds` | integer | no | min `0`; max `2678400` |  |
 | `signatures` | boolean | no |  | Channels only. |
 | `signatureProfiles` | boolean | no |  | Channels only. |
-| `adminsHidden` | boolean | no |  | Channels only. |
+| `adminsHidden` | boolean | no |  | Groups and channels. |
 
 | Answer | Meaning |
 |---|---|
@@ -480,9 +480,13 @@ For an encrypted chat: the public keys of everybody in it, ids and keys only, no
 
 Who is in it and with which seat, as a member in the bot's seat would see it: where the roster is hidden a bot that is not an admin sees the admins only, and a channel that keeps its admins to itself leaves them out. Names and handles only, never phone numbers. `memberCount` counts the list as returned.
 
+A room under a thousand people comes whole when neither `limit` nor `after` is given. A bigger one (an open group or channel can hold up to a million) comes in pages, the admins first: pass the `next` of one page as `after` to get the following one; `next` is null on the last page.
+
 | Parameter | In | Type | Required | Rules | Description |
 |---|---|---|---|---|---|
 | `chatId` | path | string | yes | pattern `^[GC]?\d{8}$` | A chat the bot is in: `G…` a group, `C…` a channel, a person's id for the private chat with them. Any other id answers `chat_not_found`. |
+| `limit` | query | integer | no | min `1`; max `100` | Seats per page, 1 to 100. 100 when paging and not given. |
+| `after` | query | string | no | max length `64` | The `next` of the previous page. |
 
 | Answer | Meaning |
 |---|---|

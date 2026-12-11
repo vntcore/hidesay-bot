@@ -1,11 +1,11 @@
 """Reads and writes what a decrypted message body actually is.
 
 Internal. Inside the armor the apps do not always write plain words. A photo, an album, a
-sticker, a forward, a link card, a call notice or a payment is a marker
+sticker, a forward, a link card, a quote, a call notice or a payment is a marker
 (``U+0001 pgpchat-<shape>-v1 U+0001``) followed by JSON: the app's ``MessageWire`` format. The
 server reads the same shapes out of readable chats before it hands them to a bot; this module
 does it for encrypted ones, with the same rules, so a handler sees ``text``, ``media``,
-``sticker``, ``forward`` and ``link`` the same way in both kinds of chat.
+``sticker``, ``forward``, ``link`` and ``quote`` the same way in both kinds of chat.
 
 It also writes those shapes, for what the bot seals into an encrypted chat itself: a file or
 an album, a sticker, a forward. In a readable chat the server writes them.
@@ -16,10 +16,10 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-from .models import ChatKind, ChatRef, Forward, ForwardChat, LinkCard, Media, MessageBase, Sticker
+from .models import ChatKind, ChatRef, Forward, ForwardChat, LinkCard, Media, MessageBase, Quote, Sticker
 
 __all__ = ["Body", "parse_body"]
 
@@ -35,11 +35,14 @@ STICKER = _mark("sticker")
 CALL = _mark("call")
 LINK = _mark("link")
 PAY = _mark("pay")
+QUOTE = _mark("quote")
 
 _MEDIA_ID_CHARS = frozenset("0123456789abcdefABCDEF-")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _BASE64 = re.compile(r"[A-Za-z0-9+/=]+")
 THUMB_MAX = 12_000
+# a quote is at most this many characters (code points), as the app picks them
+QUOTE_MAX = 1024
 # the numbers ids are drawn from; anything else in an envelope is somebody's word for nothing
 _POOL = range(10_000_000, 100_000_000)
 DEFAULT_MIME = {"image": "image/jpeg", "video": "video/mp4", "audio": "audio/ogg", "file": "application/octet-stream"}
@@ -62,6 +65,8 @@ class Body:
         sticker: The sticker, for a body that is one.
         forward: Who a forward came from, as its envelope says.
         link: The link card, when the body came wrapped in one.
+        quote: The words of the answered message a reply is about, when the body came wrapped
+            with them.
     """
 
     text: str | None
@@ -72,6 +77,7 @@ class Body:
     sticker: Sticker | None = None
     forward: Forward | None = None
     link: LinkCard | None = None
+    quote: Quote | None = None
 
 
 def _json_after(raw: str, prefix: str) -> Any:
@@ -203,6 +209,16 @@ def _link_of(link: Any) -> LinkCard | None:
     )
 
 
+def _quote_of(quote: Any) -> Quote | None:
+    if not isinstance(quote, dict) or not isinstance(quote.get("text"), str):
+        return None
+    text, at = quote["text"], quote.get("at", 0)
+    # one the app couldn't have picked is dropped; the reply under it still reads
+    if not text.strip() or len(text) > QUOTE_MAX or isinstance(at, bool) or not isinstance(at, int) or at < 0:
+        return None
+    return Quote(text=text, offset=at, raw=quote)
+
+
 def parse_body(raw: str, *, _depth: int = 0) -> Body:
     """Reads one decrypted body. It never raises: a shape it can't read is ``"unknown"``.
 
@@ -232,6 +248,12 @@ def parse_body(raw: str, *, _depth: int = 0) -> Body:
             forward=_forward_of(env.get("origin")) if is_forward else inner.forward,
             link=inner.link if is_forward else _link_of(env.get("link")),
         )
+
+    if raw.startswith(QUOTE):
+        env = _json_after(raw, QUOTE)
+        if not isinstance(env, dict) or not isinstance(env.get("body"), str):
+            return Body(text=None, shape="unknown")
+        return replace(parse_body(env["body"], _depth=_depth + 1), quote=_quote_of(env.get("quote")))
 
     if raw.startswith(MEDIA):
         env = _json_after(raw, MEDIA)
@@ -386,6 +408,17 @@ def origin_of_forward(forward: Forward) -> dict[str, Any]:
     return origin
 
 
+def without_quote(raw: str) -> str:
+    """``raw`` without the quote round it.
+
+    A forward goes out on its own, far from the message the quote was about.
+    """
+    if not raw.startswith(QUOTE):
+        return raw
+    env = _json_after(raw, QUOTE)
+    return env["body"] if isinstance(env, dict) and isinstance(env.get("body"), str) else raw
+
+
 def body_of(message: MessageBase) -> str:
     """The body a message was sent with, as the phones wrote it.
 
@@ -424,10 +457,10 @@ def envelope_of(media: Media) -> dict[str, Any]:
 
 
 def files_in(raw: str, _depth: int = 0) -> list[dict[str, Any]]:
-    """The envelopes of the files a body points at, inside a forward or a link card too."""
+    """The envelopes of the files a body points at, inside a forward, a link card or a quote too."""
     if _depth > 2:
         return []
-    for mark in (FORWARD, LINK):
+    for mark in (FORWARD, LINK, QUOTE):
         if raw.startswith(mark):
             env = _json_after(raw, mark)
             return (
@@ -451,7 +484,7 @@ def remap_files(raw: str, moved: Mapping[str, Mapping[str, Any]], _depth: int = 
     """``raw`` with each file's envelope updated from ``moved`` (old id to the new fields)."""
     if _depth > 2:
         return raw
-    for mark in (FORWARD, LINK):
+    for mark in (FORWARD, LINK, QUOTE):
         if raw.startswith(mark):
             env = _json_after(raw, mark)
             if not isinstance(env, dict) or not isinstance(env.get("body"), str):

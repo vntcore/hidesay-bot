@@ -758,6 +758,7 @@ class _BotBase(Router):
             sticker=body.sticker,
             forward=body.forward,
             link=body.link,
+            quote=body.quote,
             plaintext=text,
             verification=verification,
         )
@@ -2152,25 +2153,32 @@ class Bot(_BotBase):
         """
         return await self._aapi.get_chat_keys(_chat_id(chat))
 
-    async def get_chat_members(self, chat: ChatLike) -> ChatMembers:
+    async def get_chat_members(
+        self, chat: ChatLike, *, limit: int | None = None, after: str | None = None
+    ) -> ChatMembers:
         """Reads the member list of a group or channel, as a member in the bot's seat sees it.
 
         Where the member list is hidden, a bot that is not an admin sees the admins only.
-        Phone numbers are never included.
+        Phone numbers are never included. A room under a thousand people comes whole; a bigger
+        one comes in pages, the admins first: pass each page's ``next`` as ``after`` for the
+        one after it, or let ``bot.api.iter_chat_members`` walk them all.
 
         Args:
             chat: The group or channel: its ID, or a chat object such as a `Chat`, a `ChatRef`
                 or ``message.chat``.
+            limit: Members per page, 1 to 100. Giving it asks for a page whatever the size of
+                the room.
+            after: The ``next`` of the page before.
 
         Returns:
-            The `ChatMembers`, with the members the bot may see and how many members there are
-            in all.
+            The `ChatMembers`, with the members the bot may see, how many there are in the
+            list, and where the next page starts.
 
         Raises:
             BadRequestError: The chat is a private chat.
             ChatNotFoundError: There is no such chat, or the bot is not in it.
         """
-        return await self._aapi.get_chat_members(_chat_id(chat))
+        return await self._aapi.get_chat_members(_chat_id(chat), limit=limit, after=after)
 
     async def get_chat_member(self, chat: ChatLike, user_id: str | int) -> Member:
         """Reads one member's seat in a group or channel.
@@ -2976,7 +2984,8 @@ class Bot(_BotBase):
                 await self._mode_changed(source, _kind_of(source))
                 await self._mode_changed(target, target_kind)
         original = await self._forwarded_message(source, message, message_id)
-        raw = wire.body_of(original)
+        # the words it quoted belong to a message that isn't going along
+        raw = wire.without_quote(wire.body_of(original))
         if not hide_sender and not raw.startswith(wire.FORWARD):
             sender = original.from_user
             linkable = sender is not None and self._is_me(sender.id)
@@ -3404,7 +3413,7 @@ class Bot(_BotBase):
                 turns it off.
             signatures: ``True`` shows who wrote each post. Channels only.
             signature_profiles: ``True`` links a signature to the profile. Channels only.
-            admins_hidden: ``True`` keeps the admins from the subscribers. Channels only.
+            admins_hidden: ``True`` keeps the admins from the members. Groups and channels.
 
         Returns:
             The chat with the new settings.
@@ -4482,25 +4491,30 @@ class SyncBot(_BotBase):
         """
         return self._api.get_chat_keys(_chat_id(chat))
 
-    def get_chat_members(self, chat: ChatLike) -> ChatMembers:
+    def get_chat_members(self, chat: ChatLike, *, limit: int | None = None, after: str | None = None) -> ChatMembers:
         """Reads the member list of a group or channel, as a member in the bot's seat sees it.
 
         Where the member list is hidden, a bot that is not an admin sees the admins only.
-        Phone numbers are never included.
+        Phone numbers are never included. A room under a thousand people comes whole; a bigger
+        one comes in pages, the admins first: pass each page's ``next`` as ``after`` for the
+        one after it, or let ``bot.api.iter_chat_members`` walk them all.
 
         Args:
             chat: The group or channel: its ID, or a chat object such as a `Chat`, a `ChatRef`
                 or ``message.chat``.
+            limit: Members per page, 1 to 100. Giving it asks for a page whatever the size of
+                the room.
+            after: The ``next`` of the page before.
 
         Returns:
-            The `ChatMembers`, with the members the bot may see and how many members there are
-            in all.
+            The `ChatMembers`, with the members the bot may see, how many there are in the
+            list, and where the next page starts.
 
         Raises:
             BadRequestError: The chat is a private chat.
             ChatNotFoundError: There is no such chat, or the bot is not in it.
         """
-        return self._api.get_chat_members(_chat_id(chat))
+        return self._api.get_chat_members(_chat_id(chat), limit=limit, after=after)
 
     def get_chat_member(self, chat: ChatLike, user_id: str | int) -> Member:
         """Reads one member's seat in a group or channel.
@@ -5358,7 +5372,8 @@ class SyncBot(_BotBase):
                 self._mode_changed(source, _kind_of(source))
                 self._mode_changed(target, target_kind)
         original = self._forwarded_message(source, message, message_id)
-        raw = wire.body_of(original)
+        # the words it quoted belong to a message that isn't going along
+        raw = wire.without_quote(wire.body_of(original))
         if not hide_sender and not raw.startswith(wire.FORWARD):
             sender = original.from_user
             linkable = sender is not None and self._is_me(sender.id)
@@ -5782,7 +5797,7 @@ class SyncBot(_BotBase):
                 turns it off.
             signatures: ``True`` shows who wrote each post. Channels only.
             signature_profiles: ``True`` links a signature to the profile. Channels only.
-            admins_hidden: ``True`` keeps the admins from the subscribers. Channels only.
+            admins_hidden: ``True`` keeps the admins from the members. Groups and channels.
 
         Returns:
             The chat with the new settings.

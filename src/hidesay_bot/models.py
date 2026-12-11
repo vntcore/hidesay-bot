@@ -860,7 +860,8 @@ class Chat(ChatRef):
         pinned_message_ids: The IDs of the pinned messages the bot could open; a pin it never saw is left out.
         signatures: In a channel, ``True`` when posts show who wrote them.
         signature_profiles: In a channel, ``True`` when a signature links to the profile.
-        admins_hidden: In a channel, ``True`` when the admins are kept from the subscribers.
+        admins_hidden: In a group or a channel, ``True`` when the admins are kept from the
+            members.
         comments_enabled: In a channel, ``True`` when posts take comments.
         comment_signing: In a channel, ``True`` when its admins may comment under their own
             name.
@@ -1190,10 +1191,13 @@ class ChatMembers(_Model):
         members: Each member, with their seat.
         member_count: How many members are in ``members``. It is the length of the list the bot
             may see, not the size of the chat: `Chat.member_count` counts everyone.
+        next: Where the next page starts, to pass as ``after``; ``None`` on the last page. A
+            room under a thousand people comes whole and has none.
     """
 
     members: tuple[Member, ...]
     member_count: int
+    next: str | None = None
 
     @classmethod
     def from_json(cls, data: Any) -> ChatMembers:
@@ -1213,7 +1217,12 @@ class ChatMembers(_Model):
         d = _obj(data, "members")
         members = tuple(Member.from_json(m) for m in _list(d, "members"))
         count = _int(d, "memberCount")
-        return cls(members=members, member_count=count if count is not None else len(members), raw=d)
+        return cls(
+            members=members,
+            member_count=count if count is not None else len(members),
+            next=_str(d, "next") or None,
+            raw=d,
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1971,6 +1980,44 @@ class LinkCard(_Model):
         )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Quote(_Model):
+    """The few words of the answered message a reply is about: `MessageBase.quote`.
+
+    In the app a reply can be about part of a message rather than all of it: the person picks
+    the words, and they travel with the answer. They are the words as the app shows them, with
+    the formatting markers gone and a name picked from the list written as ``@Name``. In a
+    readable chat the server checks them against the answered message before it stores the
+    reply; in an encrypted one only the phones can, and they show a quote only when they find
+    its words in that message.
+
+    Attributes:
+        text: The words quoted.
+        offset: Where they start in the answered message's text as the app shows it, in UTF-16
+            code units. The same words can be in a message more than once: this says which.
+    """
+
+    text: str
+    offset: int = 0
+
+    @classmethod
+    def from_json(cls, data: Any) -> Quote:
+        """Builds the quote from the ``quote`` of a message.
+
+        Args:
+            data: The ``quote`` object.
+
+        Returns:
+            The quote, with ``data`` kept in ``raw``. A missing ``offset`` is 0.
+
+        Raises:
+            PayloadError: ``data`` is not an object.
+        """
+        d = _obj(data, "quote")
+        offset = _int(d, "offset")
+        return cls(text=_str(d, "text") or "", offset=offset if offset is not None else 0, raw=d)
+
+
 @dataclass(frozen=True, slots=True)
 class Verification:
     """The outcome of checking the signature of an encrypted message.
@@ -2026,7 +2073,7 @@ class MessageBase(_Model):
     return them as `SentMessage` objects.
 
     In an end-to-end encrypted chat, the bot decrypts the message before any handler sees it.
-    `text`, `media`, `sticker`, `forward` and `link` then come from inside it, `armored` keeps
+    `text`, `media`, `sticker`, `forward`, `link` and `quote` then come from inside it, `armored` keeps
     the original, `plaintext` the exact decrypted body, and `verification` says what the
     signature check found. A message the bot cannot decrypt goes to the error handlers instead.
     In a readable chat the server reads the message itself: `armored`, `plaintext` and
@@ -2065,6 +2112,8 @@ class MessageBase(_Model):
         sticker: The sticker, when the message is one.
         forward: Who the message was forwarded from, when it is a forward.
         link: The card the sender's phone made for the first link in the text, if it made one.
+        quote: For a reply about a few words of the message it answers, those words. ``None``
+            for a reply about the whole message, and for anything that is not a reply.
 
     Example:
         >>> message = MessageBase.from_json({
@@ -2104,6 +2153,7 @@ class MessageBase(_Model):
     sticker: Sticker | None = None
     forward: Forward | None = None
     link: LinkCard | None = None
+    quote: Quote | None = None
     _bot: Any = field(default=None, repr=False, compare=False, hash=False)
 
     @property
@@ -2160,6 +2210,7 @@ class MessageBase(_Model):
         sticker = d.get("sticker")
         forward = d.get("forward")
         link = d.get("link")
+        quote = d.get("quote")
         return cls(
             id=_req_int(d, "id", "message"),
             chat=ChatRef.from_json(d.get("chat")),
@@ -2178,6 +2229,7 @@ class MessageBase(_Model):
             sticker=Sticker.from_json(sticker) if isinstance(sticker, Mapping) else None,
             forward=Forward.from_json(forward) if isinstance(forward, Mapping) else None,
             link=LinkCard.from_json(link) if isinstance(link, Mapping) else None,
+            quote=Quote.from_json(quote) if isinstance(quote, Mapping) else None,
             raw=d,
         )
 

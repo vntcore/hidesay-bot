@@ -83,6 +83,19 @@ async def room(update):
 is hidden, a bot that is not an admin hears about the admins only. Join requests reach only the
 bots with the *add members* right.
 
+## Who is in the room
+
+`get_chat_members` reads the member list as a member in the bot's seat would see it. A room
+under a thousand people comes whole; a bigger one (an open group or channel can hold up to a
+million) comes in pages, the admins first. `iter_chat_members`, on the client, follows the pages
+for you, one request at a time:
+
+```python
+roster = await bot.get_chat_members(group_id)              # a small room, all of it
+async for member in bot.api.iter_chat_members(group_id):   # any room, page by page
+    print(member.user.full_name)
+```
+
 ## Running the room
 
 With the badge for it, a bot does what an admin does, under the same rules the app applies, and
@@ -93,6 +106,7 @@ the room sees it the same way. Each call needs the right the app asks for it, an
 await bot.update_chat(group_id, title="Runners of Milan", slow_mode_seconds=30)
 await bot.update_chat(group_id, permissions={"send_media": False})     # laid over what members may do
 await bot.update_chat(group_id, description=None)                      # None clears it
+await bot.update_chat(group_id, admins_hidden=True)                    # the admins kept from the members
 await bot.set_chat_photo(group_id, "logo.png")
 
 await bot.update_member(group_id, user_id, role="admin", admin_rights=["delete_messages", "pin_messages"])

@@ -643,3 +643,23 @@ def test_sync_stickers_and_integrity(
     sealed.media[file_id] = JPEG
     with pytest.raises(MediaIntegrityError):
         bot.download_media(Media(id=file_id, kind="image", sha256="1" * 64))
+
+
+async def test_a_reply_about_a_few_words_is_read_out_of_an_encrypted_message(
+    sealed: FakeAPI, new_bot: Callable[..., Bot], bot_key: BotKey, phone_secret: BotKey
+) -> None:
+    bot = new_bot(pgp_private_key=bot_key)
+    got: list[Message] = []
+
+    @bot.on_message()
+    async def keep(message: Message) -> None:
+        got.append(message)
+
+    body = wire.QUOTE + json.dumps({"body": "/start but later", "quote": {"text": "the rules", "at": 9}})
+    sealed.push_message(7, armored=phone_secret.seal(body, [bot_key.public_key]))
+    await bot.process_update(sealed.queue[-1])
+
+    [message] = got
+    assert (message.text, message.is_command) == ("/start but later", True)
+    assert message.quote is not None
+    assert (message.quote.text, message.quote.offset) == ("the rules", 9)

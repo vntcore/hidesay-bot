@@ -63,6 +63,9 @@ Updates
 .. autoclass:: LinkCard
    :members:
 
+.. autoclass:: Quote
+   :members:
+
 .. autoclass:: CallbackQueryBase
    :members:
 

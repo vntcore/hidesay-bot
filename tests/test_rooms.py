@@ -245,6 +245,16 @@ WIRE = [
         id="update_chat-reactions",
     ),
     pytest.param(
+        "update_chat",
+        (GROUP,),
+        {"admins_hidden": True},
+        "PATCH",
+        f"/bot/v1/chats/{GROUP}",
+        {},
+        {"adminsHidden": True},
+        id="update_chat-group-hides-its-admins",
+    ),
+    pytest.param(
         "update_member",
         (GROUP, ANNA),
         {"role": "admin", "admin_rights": ["delete_messages", "pinMessages"], "custom_title": "guide"},

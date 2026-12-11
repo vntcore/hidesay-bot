@@ -7,7 +7,21 @@ import pytest
 
 from hidesay_bot import Media
 from hidesay_bot.crypto import BotKey
-from hidesay_bot.wire import ALBUM, CALL, FORWARD, LINK, MEDIA, PAY, STICKER, Body, parse_body
+from hidesay_bot.wire import (
+    ALBUM,
+    CALL,
+    FORWARD,
+    LINK,
+    MEDIA,
+    PAY,
+    QUOTE,
+    STICKER,
+    Body,
+    files_in,
+    parse_body,
+    remap_files,
+    without_quote,
+)
 
 from .conftest import fixture_text
 from .fakeapi import MEDIA_ID
@@ -38,6 +52,7 @@ def media_of(**fields: Any) -> Media:
         (CALL, "call"),
         (LINK, "link"),
         (PAY, "pay"),
+        (QUOTE, "quote"),
     ],
 )
 def test_markers_follow_the_app_format(marker: str, name: str) -> None:
@@ -267,3 +282,62 @@ def test_photo_written_by_a_phone(bot_key: BotKey) -> None:
 def test_text_written_by_a_phone(bot_key: BotKey) -> None:
     raw = bot_key.decrypt(fixture_text("msg_text_signed.asc")).data.decode("utf-8")
     assert parse_body(raw) == Body(text="Ciao dal telefono: è già sera \U0001f319\nseconda riga")
+
+
+def test_a_reply_about_a_few_words_carries_them() -> None:
+    body = parse_body(
+        wrap(QUOTE, {"body": "I'm in, but 7 is early", "quote": {"text": "leaving Friday at 7", "at": 12}})
+    )
+    assert (body.text, body.shape) == ("I'm in, but 7 is early", "text")
+    assert body.quote is not None
+    assert (body.quote.text, body.quote.offset) == ("leaving Friday at 7", 12)
+
+
+def test_a_quote_round_a_photo_keeps_the_photo() -> None:
+    body = parse_body(wrap(QUOTE, {"body": wrap(MEDIA, media_env(cap="the view")), "quote": {"text": "the lake"}}))
+    assert (body.shape, body.text, len(body.media)) == ("media", "the view", 1)
+    assert body.quote is not None
+    assert body.quote.offset == 0
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        {"text": "   "},
+        {"text": "x" * 1025},
+        {"text": "ok", "at": -1},
+        {"text": "ok", "at": True},
+        {"at": 3},
+        "words",
+        None,
+    ],
+)
+def test_a_quote_the_app_could_not_have_picked_is_dropped_and_the_reply_still_reads(quote: Any) -> None:
+    body = parse_body(wrap(QUOTE, {"body": "the reply", "quote": quote}))
+    assert (body.text, body.quote) == ("the reply", None)
+
+
+def test_a_quote_counts_characters_not_utf16_units() -> None:
+    body = parse_body(wrap(QUOTE, {"body": "ok", "quote": {"text": "\U0001f600" * 1024}}))
+    assert body.quote is not None
+
+
+def test_a_broken_quote_wrapper_is_a_shape_this_version_cannot_read() -> None:
+    assert parse_body(QUOTE + "{nope").shape == "unknown"
+    assert parse_body(wrap(QUOTE, {"quote": {"text": "words"}})).shape == "unknown"
+
+
+def test_a_forward_leaves_the_quote_behind() -> None:
+    assert without_quote(wrap(QUOTE, {"body": "the reply", "quote": {"text": "words"}})) == "the reply"
+    assert without_quote("plain words") == "plain words"
+    assert without_quote(QUOTE + "{nope") == QUOTE + "{nope"
+
+
+def test_the_files_of_a_reply_with_a_quote_are_found_and_moved() -> None:
+    raw = wrap(QUOTE, {"body": wrap(MEDIA, media_env()), "quote": {"text": "the lake", "at": 4}})
+    assert [env["media"] for env in files_in(raw)] == [MEDIA_ID]
+    moved = remap_files(raw, {MEDIA_ID.lower(): {"media": "0f3c5a3e-1111-2222-3333-444455556666"}})
+    body = parse_body(moved)
+    assert [m.id for m in body.media] == ["0f3c5a3e-1111-2222-3333-444455556666"]
+    assert body.quote is not None
+    assert (body.quote.text, body.quote.offset) == ("the lake", 4)

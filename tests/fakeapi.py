@@ -467,7 +467,7 @@ class FakeAPI(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
             return ok({"answered": True})
         m = re.fullmatch(r"/chats/([^/]+)(/.*)?", path)
         if m:
-            return self._chat(method, m.group(1), m.group(2) or "", body)
+            return self._chat(method, m.group(1), m.group(2) or "", body, query)
         m = re.fullmatch(r"/resolve/([^/]+)", path)
         if m:
             name = m.group(1).lower()
@@ -894,7 +894,9 @@ class FakeAPI(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
             return err(404, "message_not_found", "no such message in this chat")
         return ok({"deleted": True})
 
-    def _chat(self, method: str, chat_id: str, rest: str, body: dict[str, Any]) -> httpx2.Response:
+    def _chat(
+        self, method: str, chat_id: str, rest: str, body: dict[str, Any], query: dict[str, str] | None = None
+    ) -> httpx2.Response:
         chat = self.chats.get(chat_id)
         if chat is None or chat.gone:
             return err(404, "chat_not_found", "no such chat, or the bot is not in it")
@@ -928,6 +930,13 @@ class FakeAPI(httpx2.BaseTransport, httpx2.AsyncBaseTransport):
             if m:
                 member = next((x for x in chat.members if x["user"]["id"] == m.group(1)), None)
                 return ok(member) if member else err(404, "member_not_found", "not a member of this chat")
+            if query and ("limit" in query or "after" in query):
+                # the cursor is opaque to a bot; this one is an index, and anything else starts over
+                after = query.get("after", "0")
+                start, size = int(after) if after.isdigit() else 0, int(query.get("limit", "100"))
+                page = chat.members[start : start + size]
+                more = start + size < len(chat.members)
+                return ok({"members": page, "memberCount": len(page), "next": str(start + size) if more else None})
             return ok({"members": chat.members, "memberCount": len(chat.members)})
         if rest == "/leave":
             if chat.kind == "private":

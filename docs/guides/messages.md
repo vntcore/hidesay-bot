@@ -38,6 +38,7 @@ async def show(message):
 | `sticker` | `Sticker` or `None` | the sticker, for a message that is one |
 | `forward` | `Forward` or `None` | who a forwarded message came from |
 | `link` | `LinkCard` or `None` | the card the sender's phone made for the first link |
+| `quote` | `Quote` or `None` | for a reply about a few words of the message it answers: those words |
 | `markup` | `InlineKeyboard` or `None` | buttons, only ever on a bot's message (a quoted one) |
 | `raw` | `dict` | the JSON the server sent, untouched |
 
@@ -82,6 +83,12 @@ A message can also be a sticker (`message.sticker`), a forward (`message.forward
 came from), carry a link card (`message.link`), and quote another message
 (`message.reply_to_message`, when the bot was handed that one too). In an encrypted chat the
 bot reads all of it from inside the message, so handlers see the same fields either way.
+
+A reply can be about a few words of the message it answers rather than all of it: the person
+picks them in the app. `message.quote` then holds them, as the app shows them, and
+`quote.offset` says where they start in that message's text, in UTF-16 units, since the same
+words can be there twice. It has nothing to do with `reply(quote=...)` below, which only decides
+whether the bot's answer points at a message.
 
 ## Sending
 

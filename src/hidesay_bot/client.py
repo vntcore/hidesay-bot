@@ -1154,20 +1154,26 @@ class AsyncClient(_Base):
         """
         return await self.execute(_spec.get_chat_keys(chat_id))
 
-    async def get_chat_members(self, chat_id: str | int) -> ChatMembers:
+    async def get_chat_members(
+        self, chat_id: str | int, *, limit: int | None = None, after: str | None = None
+    ) -> ChatMembers:
         """Fetches the members of a group or channel, as a member in the bot's seat sees them.
 
         Calls ``GET /chats/{chatId}/members``. Where the member list is hidden, a bot that is
-        not an admin sees the admins only, and a channel that keeps its admins to itself
-        leaves them out. Names and handles only, never phone numbers. Before sending, it checks
-        the shape of ``chat_id``. Retried after a network error or a ``5xx`` answer.
+        not an admin sees the admins only, and a room that keeps its admins to itself leaves
+        them out. Names and handles only, never phone numbers. A room under a thousand people
+        comes whole when neither ``limit`` nor ``after`` is given; a bigger one comes in pages,
+        the admins first, and `iter_chat_members` walks them all. Before sending, it checks
+        ``chat_id``, ``limit`` and ``after``. Retried after a network error or a ``5xx`` answer.
 
         Args:
             chat_id: A group or channel the bot is in.
+            limit: Members per page, 1 to 100.
+            after: The ``next`` of the page before.
 
         Returns:
-            The members with their seats, and ``member_count``, which counts the list as
-            returned.
+            The members with their seats, ``member_count``, which counts the list as returned,
+            and ``next``, where the following page starts (``None`` on the last one).
 
         Raises:
             BadRequestError: The chat is private, so it has no member list.
@@ -1179,7 +1185,41 @@ class AsyncClient(_Base):
                 roster = await api.get_chat_members(group_id)
                 admins = [m.user.username for m in roster.members if m.is_admin]
         """
-        return await self.execute(_spec.get_chat_members(chat_id))
+        return await self.execute(_spec.get_chat_members(chat_id, limit=limit, after=after))
+
+    async def iter_chat_members(self, chat_id: str | int, *, page_size: int = 100) -> AsyncIterator[Member]:
+        """Goes through every member of a group or channel the bot may see, a page at a time.
+
+        Calls `get_chat_members` with ``limit=page_size`` and follows each page's ``next``
+        until the last one, so a room of a million people is never held in memory at once.
+
+        Args:
+            chat_id: A group or channel the bot is in.
+            page_size: Members per request, 1 to 100.
+
+        Yields:
+            Each member with their seat, the admins first.
+
+        Raises:
+            ValidationError: ``chat_id`` or ``page_size`` is not valid. It is raised when the
+                loop starts, not when the method is called.
+            BadRequestError: The chat is private, so it has no member list.
+            ChatNotFoundError: No such chat, or the bot is not in it.
+
+        Example:
+            Every name on the list::
+
+                async for member in api.iter_chat_members(group_id):
+                    print(member.user.full_name)
+        """
+        after: str | None = None
+        while True:
+            page = await self.get_chat_members(chat_id, limit=page_size, after=after)
+            for member in page.members:
+                yield member
+            if page.next is None:
+                return
+            after = page.next
 
     async def get_chat_member(self, chat_id: str | int, user_id: str | int) -> Member:
         """Fetches one member's seat in a group or channel.
@@ -1875,7 +1915,7 @@ class AsyncClient(_Base):
                 31 days; ``0`` turns it off.
             signatures: ``True`` shows who wrote each post. Channels only.
             signature_profiles: ``True`` links a signature to the profile. Channels only.
-            admins_hidden: ``True`` keeps the admins from the subscribers. Channels only.
+            admins_hidden: ``True`` keeps the admins from the members. Groups and channels.
 
         Returns:
             The chat with the new settings.
@@ -3265,20 +3305,26 @@ class Client(_Base):
         """
         return self.execute(_spec.get_chat_keys(chat_id))
 
-    def get_chat_members(self, chat_id: str | int) -> ChatMembers:
+    def get_chat_members(
+        self, chat_id: str | int, *, limit: int | None = None, after: str | None = None
+    ) -> ChatMembers:
         """Fetches the members of a group or channel, as a member in the bot's seat sees them.
 
         Calls ``GET /chats/{chatId}/members``. Where the member list is hidden, a bot that is
-        not an admin sees the admins only, and a channel that keeps its admins to itself
-        leaves them out. Names and handles only, never phone numbers. Before sending, it checks
-        the shape of ``chat_id``. Retried after a network error or a ``5xx`` answer.
+        not an admin sees the admins only, and a room that keeps its admins to itself leaves
+        them out. Names and handles only, never phone numbers. A room under a thousand people
+        comes whole when neither ``limit`` nor ``after`` is given; a bigger one comes in pages,
+        the admins first, and `iter_chat_members` walks them all. Before sending, it checks
+        ``chat_id``, ``limit`` and ``after``. Retried after a network error or a ``5xx`` answer.
 
         Args:
             chat_id: A group or channel the bot is in.
+            limit: Members per page, 1 to 100.
+            after: The ``next`` of the page before.
 
         Returns:
-            The members with their seats, and ``member_count``, which counts the list as
-            returned.
+            The members with their seats, ``member_count``, which counts the list as returned,
+            and ``next``, where the following page starts (``None`` on the last one).
 
         Raises:
             BadRequestError: The chat is private, so it has no member list.
@@ -3290,7 +3336,40 @@ class Client(_Base):
                 roster = api.get_chat_members(group_id)
                 admins = [m.user.username for m in roster.members if m.is_admin]
         """
-        return self.execute(_spec.get_chat_members(chat_id))
+        return self.execute(_spec.get_chat_members(chat_id, limit=limit, after=after))
+
+    def iter_chat_members(self, chat_id: str | int, *, page_size: int = 100) -> Iterator[Member]:
+        """Goes through every member of a group or channel the bot may see, a page at a time.
+
+        Calls `get_chat_members` with ``limit=page_size`` and follows each page's ``next``
+        until the last one, so a room of a million people is never held in memory at once.
+
+        Args:
+            chat_id: A group or channel the bot is in.
+            page_size: Members per request, 1 to 100.
+
+        Yields:
+            Each member with their seat, the admins first.
+
+        Raises:
+            ValidationError: ``chat_id`` or ``page_size`` is not valid. It is raised when the
+                loop starts, not when the method is called.
+            BadRequestError: The chat is private, so it has no member list.
+            ChatNotFoundError: No such chat, or the bot is not in it.
+
+        Example:
+            Every name on the list::
+
+                for member in api.iter_chat_members(group_id):
+                    print(member.user.full_name)
+        """
+        after: str | None = None
+        while True:
+            page = self.get_chat_members(chat_id, limit=page_size, after=after)
+            yield from page.members
+            if page.next is None:
+                return
+            after = page.next
 
     def get_chat_member(self, chat_id: str | int, user_id: str | int) -> Member:
         """Fetches one member's seat in a group or channel.
@@ -3986,7 +4065,7 @@ class Client(_Base):
                 31 days; ``0`` turns it off.
             signatures: ``True`` shows who wrote each post. Channels only.
             signature_profiles: ``True`` links a signature to the profile. Channels only.
-            admins_hidden: ``True`` keeps the admins from the subscribers. Channels only.
+            admins_hidden: ``True`` keeps the admins from the members. Groups and channels.
 
         Returns:
             The chat with the new settings.

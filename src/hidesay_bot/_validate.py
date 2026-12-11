@@ -32,6 +32,8 @@ MENTIONS_MAX = 20
 DELETE_BATCH_MAX = 100
 EMOJI_MAX = 48
 HISTORY_LIMIT_MAX = 100
+MEMBERS_PAGE_MAX = 100
+CURSOR_MAX = 64
 CHAT_TITLE_MAX = 64
 CHAT_DESCRIPTION_MAX = 500
 CUSTOM_TITLE_MAX = 16
@@ -515,6 +517,21 @@ def check_page(before: object, limit: object) -> dict[str, int]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= HISTORY_LIMIT_MAX:
             raise ValidationError(f"limit must be between 1 and {HISTORY_LIMIT_MAX}", field="limit")
         params["limit"] = limit
+    return params
+
+
+def check_members_page(limit: object, after: object) -> dict[str, int | str]:
+    params: dict[str, int | str] = {}
+    if limit is not None:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MEMBERS_PAGE_MAX:
+            raise ValidationError(f"limit must be between 1 and {MEMBERS_PAGE_MAX}", field="limit")
+        params["limit"] = limit
+    if after is not None:
+        if not isinstance(after, str) or not after or len(after) > CURSOR_MAX:
+            raise ValidationError(
+                f"after is the next of an earlier page, at most {CURSOR_MAX} characters", field="after"
+            )
+        params["after"] = after
     return params
 
 

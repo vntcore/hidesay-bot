@@ -418,8 +418,13 @@ def get_chat_keys(chat_id: str | int) -> Call[ChatKeys]:
     return Call("GET", f"/chats/{v.check_chat_id(chat_id)}/keys", ChatKeys.from_json)
 
 
-def get_chat_members(chat_id: str | int) -> Call[ChatMembers]:
-    return Call("GET", f"/chats/{v.check_chat_id(chat_id)}/members", ChatMembers.from_json)
+def get_chat_members(chat_id: str | int, *, limit: int | None = None, after: str | None = None) -> Call[ChatMembers]:
+    return Call(
+        "GET",
+        f"/chats/{v.check_chat_id(chat_id)}/members",
+        ChatMembers.from_json,
+        params=v.check_members_page(limit, after) or None,
+    )
 
 
 def get_chat_member(chat_id: str | int, user_id: str | int) -> Call[Member]:
@@ -725,11 +730,7 @@ def update_chat(
         body["autoDeleteSeconds"] = v.check_seconds(auto_delete_seconds, "auto_delete_seconds", v.AUTO_DELETE_MAX)
     if not body:
         raise ValidationError("nothing to change")
-    wrong = (
-        ("permissions", "slowModeSeconds")
-        if kind == ChatKind.CHANNEL
-        else ("signatures", "signatureProfiles", "adminsHidden")
-    )
+    wrong = ("permissions", "slowModeSeconds") if kind == ChatKind.CHANNEL else ("signatures", "signatureProfiles")
     for key in wrong:
         if key in body:
             raise ValidationError(f"{key} is not a setting of a {kind.value}", field=key)

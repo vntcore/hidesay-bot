@@ -37,6 +37,7 @@ from hidesay_bot import (
     MessageBase,
     PayloadError,
     PublishedKey,
+    Quote,
     Resolved,
     Seat,
     SeatStatus,
@@ -1253,3 +1254,29 @@ def test_sync_reply_goes_out_quoting_the_message(sync_bot: SyncBot, fake: FakeAP
     (call,) = fake.calls("POST", "/bot/v1/messages")
     assert call["json"]["replyTo"] == 99
     assert isinstance(sent, SyncSentMessage)
+
+
+def test_a_reply_about_a_few_words_says_which_ones() -> None:
+    data = {
+        "id": 1835,
+        "chat": {"id": "G10009100", "kind": "group"},
+        "from": {"id": "10000055", "username": "anna"},
+        "date": 1767225600000,
+        "replyTo": 1834,
+        "text": "agreed",
+        "quote": {"text": "the plan", "offset": 4},
+    }
+    message = MessageBase.from_json(data)
+    assert isinstance(message.quote, Quote)
+    assert (message.quote.text, message.quote.offset) == ("the plan", 4)
+    assert MessageBase.from_json({**data, "quote": None}).quote is None
+    assert Quote.from_json({"text": "the plan"}).offset == 0
+    with pytest.raises(PayloadError):
+        Quote.from_json("the plan")
+
+
+def test_a_page_of_members_says_where_the_next_one_starts() -> None:
+    members = [{"user": ANNA, "status": "admin"}]
+    assert ChatMembers.from_json({"members": members, "memberCount": 1, "next": "MTAw"}).next == "MTAw"
+    assert ChatMembers.from_json({"members": members, "next": None}).next is None
+    assert ChatMembers.from_json({"members": members}).next is None

@@ -546,6 +546,16 @@ WIRE = [
         "get_chat_members", (GROUP,), {}, "GET", f"/bot/v1/chats/{GROUP}/members", {}, None, id="get_chat_members"
     ),
     pytest.param(
+        "get_chat_members",
+        (GROUP,),
+        {"limit": 50, "after": "MTAwMDAwNTU"},
+        "GET",
+        f"/bot/v1/chats/{GROUP}/members",
+        {"limit": "50", "after": "MTAwMDAwNTU"},
+        None,
+        id="get_chat_members-page",
+    ),
+    pytest.param(
         "get_chat_member",
         (GROUP, ANNA),
         {},
@@ -1018,6 +1028,9 @@ INVALID = [
     pytest.param("get_chat", (0,), {}, "chat_id", id="get_chat-zero"),
     pytest.param("get_chat_keys", (-7,), {}, "chat_id", id="get_chat_keys-negative"),
     pytest.param("get_chat_members", (1.5,), {}, "chat_id", id="get_chat_members-float"),
+    pytest.param("get_chat_members", (GROUP,), {"limit": 101}, "limit", id="get_chat_members-limit"),
+    pytest.param("get_chat_members", (GROUP,), {"after": ""}, "after", id="get_chat_members-after-empty"),
+    pytest.param("get_chat_members", (GROUP,), {"after": "x" * 65}, "after", id="get_chat_members-after-long"),
     pytest.param("get_chat_member", (GROUP, 0), {}, "user_id", id="get_chat_member-user-zero"),
     pytest.param("leave_chat", (None,), {}, "chat_id", id="leave_chat-none"),
     pytest.param("send_typing", (0,), {}, "chat_id", id="send_typing-zero"),
@@ -2041,3 +2054,20 @@ def test_an_answer_too_large_to_read_is_not_asked_for_again(fake: FakeAPI, monke
     with api, pytest.raises(NetworkError, match="larger than"):
         api.get_me()
     assert len(fake.calls("GET", "/bot/v1/me")) == 1
+
+
+async def test_a_big_room_comes_in_pages_and_the_iterator_walks_them_all(client: Either, world: FakeAPI) -> None:
+    world.chats[GROUP].members = [
+        {"user": {"id": str(10000060 + i), "firstName": f"Member {i}", "isBot": False}, "status": "member"}
+        for i in range(5)
+    ]
+    first = await client.get_chat_members(GROUP, limit=2)
+    assert ([m.user.full_name for m in first.members], first.next) == (["Member 0", "Member 1"], "2")
+    last = await client.get_chat_members(GROUP, limit=2, after="4")
+    assert (len(last.members), last.next) == (1, None)
+
+    walk = client.inner.iter_chat_members(GROUP, page_size=2)
+    members = [m async for m in walk] if client.flavour == "async" else list(walk)
+    assert [m.user.full_name for m in members] == [f"Member {i}" for i in range(5)]
+    asked = [r["query"] for r in world.requests if r["path"].endswith("/members")][-3:]
+    assert asked == [{"limit": "2"}, {"limit": "2", "after": "2"}, {"limit": "2", "after": "4"}]
