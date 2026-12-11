@@ -6,6 +6,8 @@ numbers follow [Semantic Versioning](https://semver.org/), with the rules in
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
 For Bot API 2.0.0, where IDs stopped being plain numbers. 0.2.0 can't read what that server
 sends: upgrade both together.
 
@@ -74,6 +76,13 @@ sends: upgrade both together.
 - A guide to groups and channels: what a bot reads there, asking to read everything, running a
   room.
 - A Web-Bot reference page in the docs, generated from the server's spec.
+- Replies about a few words of a message: `MessageBase.quote` is a `Quote` with the words the
+  person picked and where they start in the answered message (`offset`, in UTF-16 units). It
+  comes from the server in a readable chat and from inside the message in an encrypted one. A
+  forward the bot makes leaves the quote behind, the way the server does.
+- Member lists in pages: `get_chat_members` takes `limit` and `after`, `ChatMembers.next` says
+  where the next page starts, and `iter_chat_members` on both clients walks a room of any size,
+  one page at a time. A room under a thousand people still comes whole.
 
 ### Changed
 
@@ -104,6 +113,8 @@ sends: upgrade both together.
   lists only pins it could open, and `deleted_messages` names only messages it had.
   `get_user` and `get_user_key` work for people the bot may look up: a private chat, a member
   list that shows them, or words of theirs that reached it.
+- `update_chat(..., admins_hidden=True)` works in a group too, not only in a channel: it used
+  to be refused with `ValidationError` before anything was sent.
 
 ### Removed
 
